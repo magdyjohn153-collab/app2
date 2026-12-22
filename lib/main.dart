@@ -58,7 +58,7 @@ class YallaDa7App extends StatelessWidget {
                 elevation: 0,
                 surfaceTintColor: Colors.transparent,
               ),
-              cardTheme: CardTheme(
+              cardTheme: CardThemeData(
                 color: palette.panel,
                 elevation: 0,
               ),
