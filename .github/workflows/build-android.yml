@@ -42,12 +42,14 @@ jobs:
             flutter create --platforms=android --org com.johnmagdy.yallada7 .
           fi
 
-      - name: Enable core library desugaring
+      - name: Enable desugaring and force compileSdk 36 for plugins
         run: |
           python3 - << 'EOF'
           from pathlib import Path
-          p = Path("android/app/build.gradle.kts")
-          text = p.read_text(encoding="utf-8")
+
+          # 1. Enable core library desugaring in app/build.gradle.kts
+          app_gradle = Path("android/app/build.gradle.kts")
+          text = app_gradle.read_text(encoding="utf-8")
           if "isCoreLibraryDesugaringEnabled" not in text:
               text = text.replace(
                   "compileOptions {",
@@ -63,8 +65,36 @@ jobs:
                   )
               else:
                   text += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
-          p.write_text(text, encoding="utf-8")
-          print("Desugaring enabled successfully!")
+          app_gradle.write_text(text, encoding="utf-8")
+
+          # 2. Ensure older library plugins (like file_picker) use compileSdk 36
+          root_gradle = Path("android/build.gradle.kts")
+          rtext = root_gradle.read_text(encoding="utf-8")
+          patch = '''
+          subprojects {
+              plugins.withId("com.android.library") {
+                  val ext = extensions.findByName("android")
+                  if (ext != null) {
+                      try {
+                          val getSdk = ext.javaClass.getMethod("getCompileSdk")
+                          val current = getSdk.invoke(ext) as? Int ?: 0
+                          if (current < 36) {
+                              ext.javaClass.getMethod("setCompileSdk", Integer::class.java).invoke(ext, 36)
+                          }
+                      } catch (_: Exception) {
+                          try {
+                              ext.javaClass.getMethod("setCompileSdkVersion", Int::class.javaPrimitiveType).invoke(ext, 36)
+                          } catch (_: Exception) {}
+                      }
+                  }
+              }
+          }
+          '''
+          if "setCompileSdk" not in rtext:
+              rtext += "\n" + patch
+              root_gradle.write_text(rtext, encoding="utf-8")
+
+          print("Gradle patches applied successfully!")
           EOF
 
       - name: Install dependencies
